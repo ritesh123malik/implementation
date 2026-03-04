@@ -4,13 +4,14 @@ interface ToastProps {
     message: string;
     type: 'success' | 'error' | 'info';
     onClose: () => void;
+    style?: React.CSSProperties;
 }
 
-export const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
-    const eliteColors = {
-        success: 'var(--color-success)',
-        error: 'var(--color-error)',
-        info: 'var(--color-primary)',
+export const Toast: React.FC<ToastProps> = ({ message, type, onClose, style }) => {
+    const accentColor = {
+        success: '#00FFB2',
+        error: '#FF3D6B',
+        info: '#7B61FF',
     }[type];
 
     const icon = {
@@ -19,40 +20,75 @@ export const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
         info: 'fa-signal-stream',
     }[type];
 
-    return (
-        <div className="fixed top-12 right-12 z-[100] animate-fade-slide-up">
-            <div className="glass-layer-2 px-8 py-6 rounded-[2.5rem] shadow-4xl flex items-center gap-6 min-w-[340px] max-w-[450px] relative overflow-hidden group hover:glass-layer-3 transition-all cursor-pointer border-white/5">
-                {/* Spectral Accent Shimmer */}
-                <div
-                    className="absolute left-0 top-0 bottom-0 w-2.5 opacity-80"
-                    style={{ backgroundColor: eliteColors, boxShadow: `0 0 20px ${eliteColors}` }}
-                ></div>
+    const statusLabel = {
+        success: 'VALIDATED',
+        error: 'BREACH',
+        info: 'OVERRIDE',
+    }[type];
 
-                <div className="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0 relative overflow-hidden bg-white/5 border border-white/5">
+    return (
+        <div style={style} className="relative z-[100] animate-toast-in transition-all duration-500 mb-4">
+            <div
+                className="bg-[#0A1423]/90 border border-[#3D5A6E]/30 rounded-[2px] p-5 flex items-center gap-5 min-w-[320px] max-w-[420px] shadow-[0_0_30px_rgba(0,0,0,0.5)] group relative overflow-hidden backdrop-blur-xl"
+                style={{ borderLeft: `3px solid ${accentColor}` }}
+            >
+                {/* Connection Pulse Decoration */}
+                <div className="flex-shrink-0 w-12 h-12 flex items-center justify-center bg-[#050A0F] border border-[#3D5A6E]/20 rounded-[2px] relative overflow-hidden">
                     <div
                         className="absolute inset-0 opacity-10 animate-pulse"
-                        style={{ backgroundColor: eliteColors }}
+                        style={{ backgroundColor: accentColor }}
                     ></div>
-                    <i className={`fa-solid ${icon} text-2xl relative z-10`} style={{ color: eliteColors }}></i>
+                    <i className={`fa-solid ${icon} text-xl relative z-10`} style={{ color: accentColor }}></i>
                 </div>
 
-                <div className="flex-1">
-                    <p className="text-micro font-black uppercase tracking-[0.4em] opacity-40 mb-2" style={{ color: eliteColors }}>
-                        System Protocol: {type}
+                <div className="flex-1 space-y-1">
+                    <div className="flex items-center justify-between">
+                        <span
+                            className="font-[Orbitron] text-[9px] font-black tracking-[0.2em]"
+                            style={{ color: accentColor }}
+                        >
+                            PROTOCOL::{statusLabel}
+                        </span>
+                        <span className="font-['JetBrains_Mono'] text-[8px] text-[#3D5A6E] tracking-tighter uppercase">
+                            Sig_ID: {Math.random().toString(36).substring(7).toUpperCase()}
+                        </span>
+                    </div>
+                    <p className="font-['DM_Sans'] text-[13px] font-bold text-[#E8F4F8] leading-tight tracking-tight">
+                        {message.toUpperCase()}
                     </p>
-                    <p className="text-sm font-black text-primary tracking-tight leading-relaxed">{message}</p>
                 </div>
 
                 <button
                     onClick={onClose}
-                    className="w-10 h-10 flex items-center justify-center rounded-xl glass-layer-1 text-secondary hover:text-primary transition-all hover:rotate-90 group-hover:scale-110 active:scale-90"
+                    className="text-[#3D5A6E] hover:text-[#E8F4F8] transition-colors"
                 >
-                    <i className="fa-solid fa-xmark text-sm"></i>
+                    <i className="fa-solid fa-xmark"></i>
                 </button>
 
-                {/* Shimmer Shard Tracer */}
-                <div className="absolute inset-0 bg-linear-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-2000 pointer-events-none"></div>
+                {/* Draining Protocol Bar */}
+                <div
+                    className="absolute bottom-0 left-0 h-[2px] animate-toast-drain"
+                    style={{ backgroundColor: accentColor, boxShadow: `0 0 10px ${accentColor}` }}
+                ></div>
             </div>
+
+            <style>{`
+        @keyframes toast-in {
+          0% { transform: translateX(100%) skewX(-5deg); opacity: 0; }
+          60% { transform: translateX(-10px) skewX(2deg); opacity: 1; }
+          100% { transform: translateX(0) skewX(0); opacity: 1; }
+        }
+        @keyframes toast-drain {
+          0% { width: 100%; }
+          100% { width: 0%; }
+        }
+        .animate-toast-in {
+          animation: toast-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        .animate-toast-drain {
+          animation: toast-drain 5s linear forwards;
+        }
+      `}</style>
         </div>
     );
 };

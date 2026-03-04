@@ -103,7 +103,7 @@ export const ContactHub: React.FC = () => {
                         )}
 
                         {/* Shimmer Shard */}
-                        <div className="absolute inset-0 bg-linear-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1500"></div>
+                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1500"></div>
                     </motion.div>
                 ))}
             </div>

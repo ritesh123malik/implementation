@@ -3,6 +3,7 @@ import { Navbar } from './components/Navbar';
 import { Feed } from './components/Feed';
 import { ReportForm } from './components/ReportForm';
 import { AdminPanel } from './components/AdminPanel';
+import { ProfilePage } from './components/ProfilePage';
 import { AIChat } from './components/AIChat';
 import { Toast } from './components/Toast';
 import { auth, googleProvider } from './services/firebase';
@@ -17,11 +18,30 @@ const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState('feed');
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const [loadingTimeout, setLoadingTimeout] = useState(false);
+  const [toasts, setToasts] = useState<Array<{ id: number; message: string; type: 'success' | 'error' | 'info' }>>([]);
+  const [resetKey, setResetKey] = useState(0);
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
+    const id = Date.now();
+    setToasts(prev => {
+      const next = [...prev, { id, message, type }];
+      // Limit to 3 active toasts
+      if (next.length > 3) {
+        return next.slice(-3);
+      }
+      return next;
+    });
+
+    // Auto dismiss after 4s (longer than CSS animation)
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 4000);
+  };
+
+  const handleLogoClick = () => {
+    setActiveTab('feed');
+    setResetKey(prev => prev + 1);
   };
 
 
@@ -72,6 +92,19 @@ const AppContent: React.FC = () => {
     return () => unsubscribe();
   }, []);
 
+  // Loading resilience timer
+  useEffect(() => {
+    let timer: any;
+    if (loading) {
+      timer = setTimeout(() => {
+        setLoadingTimeout(true);
+      }, 5000);
+    } else {
+      setLoadingTimeout(false);
+    }
+    return () => clearTimeout(timer);
+  }, [loading]);
+
   const handleLogin = async () => {
     try {
       await signInWithPopup(auth, googleProvider);
@@ -99,17 +132,43 @@ const AppContent: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-primary flex flex-col items-center justify-center relative overflow-hidden">
-        <div className="background-grid"></div>
-        <div className="background-noise"></div>
+      <div className="min-h-screen flex flex-col items-center justify-center relative overflow-hidden" style={{ background: 'var(--bg-void)' }}>
+        {/* Grid overlay */}
+        <div className="cyber-grid opacity-30"></div>
 
-        <div className="relative">
-          <div className="w-24 h-24 border-2 border-white/5 rounded-[2rem] animate-spin [animation-duration:4s] glass-layer-2"></div>
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-10 h-10 bg-[#5B8CFF] rounded-xl animate-pulse shadow-[0_0_25px_rgba(91,140,255,0.4)]"></div>
+        {/* Radial glow */}
+        <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at center, rgba(0,255,178,0.04), transparent 60%)' }}></div>
+
+        {/* Logo */}
+        <div className="relative z-10 flex flex-col items-center gap-8">
+          <div className="flex flex-col items-center gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-3 h-3 rounded-full animate-pulse" style={{ background: '#00FFB2', boxShadow: '0 0 12px #00FFB2' }}></div>
+              <span className="font-[Orbitron] font-black text-2xl tracking-wider" style={{ color: '#00FFB2' }}>LNMIIT</span>
+              <span style={{ color: '#3D5A6E' }}>/</span>
+              <span className="font-[Orbitron] font-semibold text-xl" style={{ color: '#7A9BB5' }}>L&F</span>
+            </div>
+            <span className="font-[Orbitron] text-[9px] font-normal tracking-[0.35em] uppercase" style={{ color: '#3D5A6E' }}>Signal Network</span>
+          </div>
+
+          {/* Signal loading animation */}
+          <div className="relative w-16 h-16 flex items-center justify-center">
+            <div className="absolute inset-0 rounded-full border border-[#00FFB2]/20 animate-ping" style={{ animationDuration: '2s' }}></div>
+            <div className="absolute inset-2 rounded-full border border-[#00FFB2]/10 animate-ping" style={{ animationDuration: '2s', animationDelay: '0.3s' }}></div>
+            <i className="fa-solid fa-dna fa-spin text-2xl" style={{ color: '#00FFB2' }}></i>
+          </div>
+
+          <div className="text-center space-y-2">
+            <p className="font-[Orbitron] text-[10px] font-bold tracking-[0.4em] animate-pulse" style={{ color: '#3D5A6E' }}>
+              {loadingTimeout ? 'ESTABLISHING SECURE UPLINK...' : 'SCANNING SIGNALS...'}
+            </p>
+            {loadingTimeout && (
+              <p className="font-['JetBrains_Mono'] text-[9px]" style={{ color: '#FF3D6B' }}>
+                ⚠ Server may be offline. Retrying...
+              </p>
+            )}
           </div>
         </div>
-        <div className="mt-12 text-micro font-black uppercase tracking-[0.5em] text-slate-500 animate-pulse opacity-60">Initializing Elite OS...</div>
       </div>
     );
   }
@@ -119,12 +178,19 @@ const AppContent: React.FC = () => {
       <div className="background-grid"></div>
       <div className="background-noise"></div>
 
-      <Navbar setActiveTab={setActiveTab} user={user} onLogin={handleLogin} onLogout={handleLogout} />
+      <Navbar
+        setActiveTab={setActiveTab}
+        user={user}
+        onLogin={handleLogin}
+        onLogout={handleLogout}
+        onLogoClick={handleLogoClick}
+      />
 
-      <main className="flex-grow pt-32 pb-32">
-        <div className="max-w-7xl mx-auto px-6">
-          {activeTab === 'feed' && <Feed showToast={showToast} user={user} />}
+      <main className="flex-grow pt-24 sm:pt-32 pb-24 sm:pb-32">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          {activeTab === 'feed' && <Feed showToast={showToast} user={user} resetKey={resetKey} />}
           {activeTab === 'report' && <ReportForm showToast={showToast} user={user} onReportSuccess={() => setActiveTab('feed')} />}
+          {activeTab === 'profile' && <ProfilePage showToast={showToast} user={user} />}
           {activeTab === 'admin' && user?.is_admin && <AdminPanel showToast={showToast} />}
           {activeTab === 'admin' && !user?.is_admin && (
             <div className="text-center py-32 glass-layer-2 rounded-[3.5rem] border border-white/5 shadow-4xl animate-fade-slide-up max-w-2xl mx-auto group">
@@ -146,7 +212,22 @@ const AppContent: React.FC = () => {
 
       <AIChat showToast={showToast} user={user} />
 
-      {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+      {/* Toast Container — bottom right */}
+      <div className="fixed bottom-8 right-6 z-[2000] flex flex-col-reverse gap-3">
+        {toasts.map((t, idx) => (
+          <Toast
+            key={t.id}
+            message={t.message}
+            type={t.type}
+            onClose={() => setToasts(prev => prev.filter(toast => toast.id !== t.id))}
+            style={{
+              opacity: 1 - (idx * 0.1),
+              transform: `translateY(${idx * -4}px) scale(${1 - idx * 0.02})`,
+              zIndex: 2000 - idx
+            }}
+          />
+        ))}
+      </div>
     </div>
   );
 };

@@ -14,7 +14,7 @@ import type {
     ListResponse,
     SuccessResponse,
 } from '../types/dtos';
-import type { User, AnalyticsSummary, ApiResponse } from '../types';
+import type { User, AnalyticsSummary, ApiResponse, FeedItem, Claim } from '../types';
 
 
 interface ChatMessage {
@@ -74,11 +74,26 @@ export const apiService = {
     /**
      * Items
      */
-    getItems: (cursor: number | null = null, limit: number = 20) => {
-        const query = new URLSearchParams({
-            limit: limit.toString(),
-            ...(cursor && { cursor: cursor.toString() })
-        });
+    getItems: (params: {
+        search?: string;
+        category?: string;
+        status?: string;
+        location?: string;
+        date_from?: string;
+        date_to?: string;
+        page?: number;
+        limit?: number;
+    } = {}) => {
+        const query = new URLSearchParams();
+        if (params.search) query.append('search', params.search);
+        if (params.category) query.append('category', params.category);
+        if (params.status) query.append('status', params.status);
+        if (params.location) query.append('location', params.location);
+        if (params.date_from) query.append('date_from', params.date_from);
+        if (params.date_to) query.append('date_to', params.date_to);
+        if (params.page) query.append('page', params.page.toString());
+        if (params.limit) query.append('limit', (params.limit || 20).toString());
+
         return apiFetch<ListResponse>(`/items?${query.toString()}`);
     },
 
@@ -96,10 +111,45 @@ export const apiService = {
     },
 
     /**
+     * Claims
+     */
+    claimItem: (itemId: string | number, data: { message: string; proof_description?: string }) => {
+        return apiFetch<ApiResponse>(`/items/${itemId}/claims`, {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
+    },
+
+    getClaimsForItem: (itemId: string | number) => {
+        return apiFetch<ApiResponse<Claim[]>>(`/items/${itemId}/claims`);
+    },
+
+    updateClaim: (claimId: string, status: 'approved' | 'rejected') => {
+        return apiFetch<ApiResponse<Claim>>(`/claims/${claimId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status }),
+        });
+    },
+
+    getMyClaims: () => {
+        return apiFetch<ApiResponse<Claim[]>>('/claims/me');
+    },
+
+    /**
      * Upload & Images
      */
     getUploadSignature: () => {
-        return apiFetch<{ timestamp: number; signature: string }>('/upload/sign', {
+        return apiFetch<{
+            timestamp: number;
+            signature: string;
+            cloudName: string;
+            apiKey: string;
+            folder: string;
+            publicId: string;
+            allowedFormats: string;
+            maxBytes: number;
+            transformation: string;
+        }>('/upload/sign', {
             method: 'POST',
         });
     },
@@ -137,6 +187,56 @@ export const apiService = {
         return apiFetch<{ status: string; data: string }>('/ai/chat', {
             method: 'POST',
             body: JSON.stringify({ messages }),
+        });
+    },
+
+    /**
+     * Admin Management
+     */
+    adminGetItems: (params: { page?: number; limit?: number; search?: string; type?: string; status?: string }) => {
+        const query = new URLSearchParams();
+        if (params.page) query.append('page', params.page.toString());
+        if (params.limit) query.append('limit', params.limit.toString());
+        if (params.search) query.append('search', params.search);
+        if (params.type) query.append('type', params.type);
+        if (params.status) query.append('status', params.status);
+
+        return apiFetch<ApiResponse<{ items: FeedItem[], total: number }>>(`/admin/items?${query.toString()}`);
+    },
+
+    adminUpdateItem: (id: string | number, data: Partial<FeedItem>) => {
+        return apiFetch<ApiResponse>(`/admin/items/${id}`, {
+            method: 'PUT',
+            body: JSON.stringify(data),
+        });
+    },
+
+    adminDeleteItem: (id: string | number) => {
+        return apiFetch<ApiResponse>(`/admin/items/${id}`, {
+            method: 'DELETE',
+        });
+    },
+
+    getUserProfileDetails: () => {
+        return apiFetch<ApiResponse<{
+            profile: {
+                email: string;
+                member_since: string;
+                karma: number;
+                email_notifications_enabled: boolean;
+                stats: { reported: number; resolved: number };
+            };
+            items: {
+                reported: FeedItem[];
+                resolved: FeedItem[];
+            };
+        }>>('/users/profile');
+    },
+
+    updateUserProfile: (data: { email_notifications_enabled: boolean }) => {
+        return apiFetch<ApiResponse>(`/users/me`, {
+            method: 'PATCH',
+            body: JSON.stringify(data),
         });
     }
 };

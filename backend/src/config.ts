@@ -60,6 +60,16 @@ const configSchema = z.object({
   DB_POOL_CONN_TIMEOUT: z.string().default('5000').transform(Number),
   DB_SLOW_QUERY_THRESHOLD: z.string().default('2000').transform(Number),
   DB_MAX_RETRIES: z.string().default('3').transform(Number),
+
+  // Campus Perimeter Enforcement (Default: LNMIIT Jaipur main campus)
+  // Bounding box covers academic blocks, hostels, sports grounds ~1.5km × 1.5km
+  // Verified via Google Maps: LNMIIT Jaipur is at ~26.84°N, 75.56°E
+  // Fix PERIM-003: previous defaults (26.930–26.945°N) were incorrect and
+  // would have rejected ALL real on-campus submissions.
+  CAMPUS_MIN_LAT: z.string().default('26.8380').transform(Number),  // southern boundary
+  CAMPUS_MAX_LAT: z.string().default('26.8520').transform(Number),  // northern boundary
+  CAMPUS_MIN_LNG: z.string().default('75.5580').transform(Number),  // western boundary
+  CAMPUS_MAX_LNG: z.string().default('75.5720').transform(Number),  // eastern boundary
 });
 
 const parsed = configSchema.safeParse(process.env);

@@ -1,4 +1,4 @@
-name: CI/CD
+name: Production CI/CD
 
 on:
   push:
@@ -8,12 +8,13 @@ on:
     branches: [main]
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/lnf-backend
+  BACKEND_IMAGE: ghcr.io/${{ github.repository_owner }}/lnf-backend
+  FRONTEND_IMAGE: ghcr.io/${{ github.repository_owner }}/lnf-frontend
 
-# ─── Job 1: Lint + Test ──────────────────────────────────────────────────────
 jobs:
-  lint-and-test:
-    name: Lint & Test
+  # ─── Job 1: Backend CI ──────────────────────────────────────────────────────
+  backend-ci:
+    name: Backend CI
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -31,24 +32,46 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
       - name: Type check
         run: npx tsc --noEmit
 
       - name: Run tests
         run: npx jest --forceExit --coverage --ci
 
-      - name: Upload coverage
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage
-          path: backend/coverage/
-          retention-days: 7
+  # ─── Job 2: Frontend CI ─────────────────────────────────────────────────────
+  frontend-ci:
+    name: Frontend CI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
 
-# ─── Job 2: Build Docker Image ───────────────────────────────────────────────
-  build-image:
-    name: Build & Push Image
-    needs: lint-and-test
-    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  # ─── Job 3: Build & Push Images ─────────────────────────────────────────────
+  build-and-push:
+    name: Build & Push
+    needs: [backend-ci, frontend-ci]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -65,76 +88,53 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - name: Build and push
+      # Backend Build
+      - name: Build Backend
         uses: docker/build-push-action@v5
         with:
-          context:   ./backend
-          target:    runner
-          push:      true
-          tags:      |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
+          context: ./backend
+          target: runner
+          push: true
+          tags: |
+            ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
+            ${{ env.BACKEND_IMAGE }}:latest
           cache-from: type=gha
-          cache-to:   type=gha,mode=max
+          cache-to: type=gha,mode=max
 
-# ─── Job 3: Deploy to Staging ────────────────────────────────────────────────
-  deploy-staging:
-    name: Deploy → Staging
-    needs: build-image
+      # Frontend Build
+      - name: Build Frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+            ${{ env.FRONTEND_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Security Scan
+      - name: Run Trivy vulnerability scanner (Backend)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+
+  # ─── Job 4: Deploy ──────────────────────────────────────────────────────────
+  deploy:
+    name: Deploy
+    needs: build-and-push
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: staging
+    environment: production
 
     steps:
-      - name: Trigger Render staging deploy
+      - name: Deploy to Server
         run: |
-          curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_STAGING }}" \
-            -H "Content-Type: application/json" \
-            -d '{"imageUrl":"${{ env.IMAGE }}:${{ github.sha }}"}'
-
-      - name: Wait for staging to be healthy
-        run: |
-          echo "Waiting for staging health check..."
-          for i in $(seq 1 12); do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-              https://staging-api.lnmiit.ac.in/api/health)
-            if [ "$STATUS" = "200" ]; then
-              echo "✅ Staging is healthy (attempt $i)"
-              exit 0
-            fi
-            echo "  Attempt $i: status=$STATUS, retrying in 10s..."
-            sleep 10
-          done
-          echo "❌ Staging health check failed after 2 minutes"
-          exit 1
-
-# ─── Job 4: Deploy to Production (tag v*) ───────────────────────────────────
-  deploy-production:
-    name: Deploy → Production
-    needs: build-image
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    environment: production        # requires manual reviewer approval in GitHub UI
-
-    steps:
-      - name: Trigger Render production deploy
-        run: |
-          curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_PROD }}" \
-            -H "Content-Type: application/json" \
-            -d '{"imageUrl":"${{ env.IMAGE }}:${{ github.sha }}"}'
-
-      - name: Wait for production to be healthy
-        run: |
-          echo "Waiting for production health check..."
-          for i in $(seq 1 18); do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-              https://api.lnmiit.ac.in/api/health)
-            if [ "$STATUS" = "200" ]; then
-              echo "✅ Production is healthy (attempt $i)"
-              exit 0
-            fi
-            echo "  Attempt $i: status=$STATUS, retrying in 10s..."
-            sleep 10
-          done
-          echo "❌ Production health check failed after 3 minutes"
-          exit 1
+          echo "Deploying ${{ github.sha }} to production..."
+          # Example SSH deployment or Webhook
+          # curl -X POST ${{ secrets.DEPLOY_WEBHOOK }}

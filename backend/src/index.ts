@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import * as Sentry from '@sentry/node';
-import { nodeProfilingIntegration } from '@sentry/profiling-node';
+// import { nodeProfilingIntegration } from '@sentry/profiling-node';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -14,17 +14,19 @@ import { initRateLimiters } from './middleware/rateLimiter';
 import { requireAdmin } from './middleware/adminGuard';
 import { initEmailQueues } from './services/emailQueue';
 import { initOcrQueue } from './services/ocrQueue';
+import './services/karmaWorker';
 import { metricsMiddleware } from './middleware/metricsCollector';
 import { logger } from './utils/logger';
+import { startEmailRetryWorker } from './workers/emailRetryWorker';
 import pinoHttp from 'pino-http';
 
 // Initialize Sentry before anything else
 if (config.SENTRY_DSN) {
   Sentry.init({
     dsn: config.SENTRY_DSN,
-    integrations: [
+    /* integrations: [
       nodeProfilingIntegration(),
-    ],
+    ], */
     tracesSampleRate: 1.0,
     profilesSampleRate: 1.0,
     environment: config.NODE_ENV,
@@ -39,11 +41,15 @@ import usersRouter from './routes/users';
 import broadcastRouter from './routes/broadcast';
 import uploadRouter from './routes/upload';
 import analyticsRouter from './routes/analytics';
+import authRouter from './routes/auth';
+import { registerLimiter, loginLimiter } from './middleware/rateLimiter';
 import healthRouter from './routes/health';
 import aiRouter from './routes/ai';
 import posterRouter from './routes/poster';
 import adminHealthRouter from './routes/adminHealth';
 import configRouter from './routes/config';
+import adminItemsRouter from './routes/adminItems';
+import claimsRouter from './routes/claims';
 
 // ─── App Setup ────────────────────────────────────────────────────────────────
 
@@ -52,22 +58,23 @@ const app = express();
 // Trust first proxy (required for correct req.ip behind Railway/Render/Nginx)
 app.set('trust proxy', 1);
 
-// ─── Security Headers ─────────────────────────────────────────────────────────
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ['\'self\''],
-        scriptSrc: ['\'self\'', 'https://cdn.jsdelivr.net', 'https://cdnjs.cloudflare.com', 'https://unpkg.com'],
-        styleSrc: ['\'self\'', 'https://fonts.googleapis.com', 'https://cdn.tailwindcss.com', 'https://unpkg.com', 'https://cdnjs.cloudflare.com'],
-        imgSrc: ['\'self\'', 'data:', 'https://res.cloudinary.com', 'https://*.tile.openstreetmap.org'],
-        connectSrc: ['\'self\'', 'https://*.firebaseio.com', 'https://*.googleapis.com', 'https://*.sentry.io'],
-        frameSrc: ['\'self\'', 'https://*.firebaseapp.com'],
-      },
+// ─── Security Middleware ─────────────────────────────────────────────────────
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "https://apis.google.com", "https://*.firebaseapp.com"],
+      connectSrc: ["'self'", "https://*.googleapis.com", "https://*.firebaseio.com", "https://api.groq.com", "https://api.cloudinary.com", "https://*.sentry.io"],
+      imgSrc: ["'self'", "data:", "https://res.cloudinary.com", "https://lh3.googleusercontent.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com"],
+      frameSrc: ["'self'", "https://*.firebaseapp.com"],
+      objectSrc: ["'none'"],
+      upgradeInsecureRequests: [],
     },
-    crossOriginResourcePolicy: { policy: 'cross-origin' },
-  })
-);
+  },
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+}));
 
 // ─── CORS ─────────────────────────────────────────────────────────────────────
 app.use(
@@ -131,6 +138,12 @@ async function start() {
     // 3b. Initialize OCR queue worker (Redis-backed, silently skips if unavailable)
     await initOcrQueue();
 
+    // 3c. Karma worker is initialized on import, but we log its presence
+    logger.info('✅ Karma background worker active');
+
+    // 3d. Email retry worker (DB-backed fallback)
+    startEmailRetryWorker();
+
     // 4. Wire middleware in order
 
     // DDoS floor — first, before all routes
@@ -142,6 +155,12 @@ async function start() {
     // Public: frontend config (Sentry DSN + env) — no auth required so Sentry
     // can be initialized before the user logs in for login-page error tracking
     app.use('/api/config', configRouter);
+
+    // ─── Auth Routes (Lightweight for Rate Limiting) ─────────────────────────────
+    // These run BEFORE global auth to allow IP-based throttling of attempts.
+    app.use('/api/auth/register', registerLimiter);
+    app.use('/api/auth/login', loginLimiter);
+    app.use('/api/auth', authRouter);
 
     // Pre-auth IP brute-force limit (catches unauthenticated floods)
     app.use('/api', ipAuthLimiter as express.RequestHandler);
@@ -157,10 +176,12 @@ async function start() {
     app.use('/api/users', usersRouter);
     app.use('/api/broadcast', broadcastLimiter as express.RequestHandler, broadcastRouter);
     app.use('/api/upload', uploadLimiter as express.RequestHandler, uploadRouter);
+    app.use('/api/claims', claimsRouter);
     // P1 FIX: analytics now requires admin role (was unguarded — public to any authenticated user)
     app.use('/api/analytics', requireAdmin as express.RequestHandler, analyticsRouter);
     // P1 FIX: AI chat has its own strict rate limiter + burst protection to prevent Groq API cost abuse
     app.use('/api/ai', aiBurstLimiter as express.RequestHandler, aiLimiter as express.RequestHandler, aiRouter);
+    app.use('/api/admin/items', requireAdmin as express.RequestHandler, adminItemsRouter);
     app.use('/api/admin', adminHealthRouter);
 
     // ─── Post-Route Handlers ──────────────────────────────────────────────────────

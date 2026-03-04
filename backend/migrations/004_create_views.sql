@@ -30,23 +30,26 @@ SELECT
     i.id,
     i.type,
     i.item,
-    -- Redact email if anonymous tag is present
+    -- Redact email if is_anonymous is TRUE
     CASE 
-        WHEN i.description ILIKE '%[ANONYMOUS]%' THEN '[REDACTED]'
+        WHEN i.is_anonymous = TRUE THEN '[REDACTED]'
         ELSE i.reporter_email
     END                                                     AS email,
     COALESCE(i.image_url, '')                               AS image,   -- never null
     COALESCE(i.lat::TEXT,  '')                              AS lat,     -- always string
     COALESCE(i.lng::TEXT,  '')                              AS lng,     -- always string
-    i.created_at                                            AS date,
+    i.happened_at                                           AS date,
     i.status,
+    i.is_anonymous,
 
     -- Internal fields (not serialized to frontend, used in route logic)
     i.id                                                    AS item_id,
     i.phone,
     i.reporter_uid,
     i.resolved_by_email,
-    i.resolved_at
+    i.resolved_at,
+    i.created_at,
+    i.happened_at
 FROM items i
 WHERE i.deleted_at IS NULL;   -- deleted items never surface to any user query
 

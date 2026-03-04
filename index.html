@@ -4107,7 +4107,7 @@ User: "show me the feed"
 
                 const safeItem = escapeHTML(item.item);
 
-                const safeDesc = escapeHTML(item.desc ? item.desc.replace('[ANONYMOUS]', '').replace(/Phone: \d+/, '').trim() : "");
+                const safeDesc = escapeHTML(item.desc ? item.desc.replace(/Phone: \d+/, '').trim() : "");
 
                 const safeImage = item.image && item.image.startsWith("http") ? item.image : ""; // Basic URL check
 
@@ -4135,7 +4135,7 @@ User: "show me the feed"
 
                 let displayName = "Student"; let displayEmail = item.email;
 
-                if (item.desc && item.desc.includes('[ANONYMOUS]')) { displayName = "Anonymous Student"; displayEmail = "Hidden"; }
+                if (item.is_anonymous) { displayName = "Anonymous Student"; displayEmail = "Hidden"; }
 
                 const safeName = escapeHTML(displayName);
 

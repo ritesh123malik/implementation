@@ -123,9 +123,19 @@ async function processOcrJob(job: Job<OcrJob>): Promise<void> {
     return;
   }
 
-  // 3. Persist to DB (cap at 4000 chars)
+  // 3. Persist to DB (cap at 4000 chars) and rebuild search_vector.
+  //    Fix SRCH-007: previously only ocr_text was updated, which left the
+  //    search_vector stale. Now we rebuild it to include the OCR text at
+  //    weight 'C' (lower than title 'A' and description 'B'), so image
+  //    content immediately becomes searchable after OCR completes.
   await db.query(
-    'UPDATE items SET ocr_text = $1 WHERE id = $2',
+    `UPDATE items
+     SET ocr_text = $1,
+         search_vector =
+           setweight(to_tsvector('english', COALESCE(item,        '')), 'A') ||
+           setweight(to_tsvector('english', COALESCE(description, '')), 'B') ||
+           setweight(to_tsvector('english', $1),                         'C')
+     WHERE id = $2`,
     [cleanText.substring(0, 4000), itemId]
   );
 

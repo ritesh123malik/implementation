@@ -78,10 +78,10 @@ export const AIChat: React.FC<AIChatProps> = ({ showToast, user }) => {
                 <div className="fixed bottom-36 right-10 w-[90vw] md:w-[420px] glass-layer-2 rounded-[4rem] overflow-hidden flex flex-col shadow-3xl z-50 animate-fade-slide-up border-white/5 max-h-[80vh]">
                     <div className="p-10 border-b border-white/5 flex justify-between items-center group/header relative overflow-hidden">
                         {/* Shimmer Shard Header */}
-                        <div className="absolute inset-0 bg-linear-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover/header:translate-x-full transition-transform duration-2000 pointer-events-none"></div>
+                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover/header:translate-x-full transition-transform duration-2000 pointer-events-none"></div>
 
                         <div className="flex items-center gap-6">
-                            <div className="w-16 h-16 rounded-[2rem] bg-linear-to-br from-elite-primary to-elite-accent flex items-center justify-center text-white shadow-2xl shadow-elite-primary/25 group-hover/header:rotate-12 transition-transform duration-500">
+                            <div className="w-16 h-16 rounded-[2rem] bg-gradient-to-br from-elite-primary to-elite-accent flex items-center justify-center text-white shadow-2xl shadow-elite-primary/25 group-hover/header:rotate-12 transition-transform duration-500">
                                 <i className="fa-solid fa-brain-circuit text-3xl"></i>
                             </div>
                             <div>
@@ -115,7 +115,7 @@ export const AIChat: React.FC<AIChatProps> = ({ showToast, user }) => {
                                         </div>
                                     </div>
                                 ) : (
-                                    <div className="max-w-[88%] bg-linear-to-br from-elite-primary to-elite-accent text-white rounded-[2.5rem] rounded-tr-none p-6 shadow-2xl shadow-elite-primary/20">
+                                    <div className="max-w-[88%] bg-gradient-to-br from-elite-primary to-elite-accent text-white rounded-[2.5rem] rounded-tr-none p-6 shadow-2xl shadow-elite-primary/20">
                                         <p className="text-sm leading-[1.7] font-black tracking-tight">{msg.text}</p>
                                     </div>
                                 )}

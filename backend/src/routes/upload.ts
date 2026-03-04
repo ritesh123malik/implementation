@@ -64,9 +64,9 @@ const signUpload: RequestHandler = async (req, res): Promise<void> => {
     folder,
     public_id: publicId,
     allowed_formats: 'jpg,jpeg,png,webp,gif',
-    max_bytes: 5_242_880,                     // 5 MB
+    max_bytes: 10_485_760,                    // 10 MB
     transformation: 'c_limit,w_1200,h_900,q_auto:good',
-    tags: `lnf,env:${config.NODE_ENV},user:${authReq.user?.email ?? 'unknown'}`,
+    tags: `lnf,env:${config.NODE_ENV},user:${authReq.user?.email ?? 'unknown'},signed:true`,
   };
 
   try {

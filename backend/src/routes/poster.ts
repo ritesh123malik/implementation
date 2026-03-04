@@ -23,6 +23,7 @@ import https from 'https';
 import * as Sentry from '@sentry/node';
 import { query } from '../db';
 import { config } from '../config';
+import { ITEM_COMPAT_COLUMNS } from '../models/ItemModel';
 
 const router = Router();
 
@@ -76,9 +77,8 @@ const generatePoster: RequestHandler = async (req, res): Promise<void> => {
   let row: Record<string, unknown>;
   try {
     const result = await query<Record<string, unknown>>(
-      `SELECT v.*, i.id AS item_uuid
-       FROM v_items_compat v
-       JOIN items i ON i.row_seq = v."rowIndex"
+      `SELECT ${ITEM_COMPAT_COLUMNS}, i.id AS item_uuid
+       FROM items i
        WHERE i.id = $1 OR i.row_seq::TEXT = $1`,
       [id]
     );
@@ -100,7 +100,7 @@ const generatePoster: RequestHandler = async (req, res): Promise<void> => {
   const email = String(row['email'] ?? '');
   const imageUrl = row['image'] ? String(row['image']) : null;
   const rowSeq = Number(row['rowIndex']);
-  const isAnon = desc.includes('[ANONYMOUS]');
+  const isAnon = !!row['is_anonymous'];
   const reportDate = row['date'] instanceof Date
     ? (row['date'] as Date).toLocaleDateString('en-IN', { dateStyle: 'long' })
     : String(row['date'] ?? '');
@@ -167,7 +167,7 @@ const generatePoster: RequestHandler = async (req, res): Promise<void> => {
     .text('DESCRIPTION', pad, descY);
   doc.fillColor(COLORS.body).fontSize(12).font('Helvetica')
     .text(
-      desc.replace(/\s*Phone:\s*\d+/i, '').replace('[ANONYMOUS]', '').trim() || 'No description provided.',
+      desc.replace(/\s*Phone:\s*\d+/i, '').trim() || 'No description provided.',
       pad, descY + mm(5), { width: pageW - pad * 2 - mm(60), lineGap: 4 }
     );
 

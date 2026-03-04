@@ -27,10 +27,13 @@ import { logger } from '../utils/logger';
 import {
   sendReportConfirmation,
   sendItemResolvedEmail,
+  sendClaimReceivedEmail,
+  deliverClaimRejectedEmail,
   sendBroadcastChunk,
   EmailJobPayload,
   BroadcastChunkPayload,
 } from './email';
+import { query } from '../db';
 
 // ─── Redis connection ─────────────────────────────────────────────────────────
 
@@ -41,7 +44,7 @@ const redisConnection = {
 
 // ─── Job types ────────────────────────────────────────────────────────────────
 
-export type EmailJobType = 'confirmation' | 'resolved';
+export type EmailJobType = 'confirmation' | 'resolved' | 'claim_received' | 'rejected';
 
 export interface EmailJob {
   type: EmailJobType;
@@ -77,6 +80,10 @@ async function processEmailJob(job: Job<EmailJob>): Promise<void> {
     await sendReportConfirmation(payload as Parameters<typeof sendReportConfirmation>[0]);
   } else if (type === 'resolved') {
     await sendItemResolvedEmail(payload as Parameters<typeof sendItemResolvedEmail>[0]);
+  } else if (type === 'claim_received') {
+    await sendClaimReceivedEmail(payload as Parameters<typeof sendClaimReceivedEmail>[0]);
+  } else if (type === 'rejected') {
+    await deliverClaimRejectedEmail(payload as Parameters<typeof deliverClaimRejectedEmail>[0]);
   }
 }
 
@@ -180,8 +187,19 @@ export async function initEmailQueues(): Promise<void> {
 export async function enqueueEmail(
   type: EmailJobType,
   payload: EmailJobPayload
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; skipped?: boolean }> {
   try {
+    // Check user preference for granular opt-out
+    const userPref = await query<{ email_notifications_enabled: boolean }>(
+      'SELECT email_notifications_enabled FROM users WHERE email = $1',
+      [payload.recipientEmail]
+    );
+
+    if (userPref.rows.length > 0 && !userPref.rows[0].email_notifications_enabled) {
+      logger.info({ type, recipient: payload.recipientEmail }, '[EmailQueue] Skipped: user opt-out');
+      return { success: true, skipped: true };
+    }
+
     if (emailQueue && redisAvailable) {
       // Local retry for Redis transient issues
       let lastErr: Error | undefined;
@@ -198,12 +216,20 @@ export async function enqueueEmail(
       }
       throw lastErr;
     } else {
-      // Fallback: direct send (no retry)
-      if (type === 'confirmation') {
-        await sendReportConfirmation(payload as Parameters<typeof sendReportConfirmation>[0]);
-      } else {
-        await sendItemResolvedEmail(payload as Parameters<typeof sendItemResolvedEmail>[0]);
-      }
+      // Fallback: DB-backed queue (preferred)
+      logger.warn({ type, recipient: payload.recipientEmail }, '[EmailQueue] Redis unavailable — moving to DB-backed queue');
+      const subjectMap: Record<EmailJobType, string> = {
+        confirmation: 'Signal Received',
+        resolved: 'Signal Resolved',
+        claim_received: 'Item Claimed',
+        rejected: 'Update on your claim',
+      };
+
+      await query(
+        `INSERT INTO pending_emails (to_address, subject, template, payload, status)
+         VALUES ($1, $2, $3, $4, 'pending')`,
+        [payload.recipientEmail, subjectMap[type], type, JSON.stringify(payload)]
+      );
       return { success: true };
     }
   } catch (err: unknown) {
@@ -250,16 +276,26 @@ export async function enqueueBroadcast(
       await broadcastQueue.addBulk(jobs);
       return { recipientsQueued: recipients.length };
     } else {
-      // Fallback: send chunks sequentially (blocking)
-      for (let i = 0; i < chunks.length; i++) {
-        await sendBroadcastChunk({
-          recipients: chunks[i], subject, message, sentBy,
-          chunkIndex: i, totalChunks: chunks.length,
-        });
-        if (i < chunks.length - 1) {
-          await new Promise((r) => setTimeout(r, STAGGER_MS));
-        }
-      }
+      // Fallback: DB-backed queue (preferred for bulk)
+      logger.warn({ count: recipients.length }, '[EmailQueue] Redis unavailable — moving broadcast to DB-backed queue');
+
+      const insertPromises = chunks.map((chunk, i) => {
+        const payload: BroadcastChunkPayload = {
+          recipients: chunk,
+          subject,
+          message,
+          sentBy,
+          chunkIndex: i,
+          totalChunks: chunks.length,
+        };
+        return query(
+          `INSERT INTO pending_emails (to_address, subject, template, payload, status)
+           VALUES ($1, $2, $3, $4, 'pending')`,
+          ['multiple', subject, 'broadcast', JSON.stringify(payload)]
+        );
+      });
+
+      await Promise.all(insertPromises);
       return { recipientsQueued: recipients.length };
     }
   } catch (err: unknown) {

@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/node';
 import { query } from '../db';
 import { AuthenticatedRequest, UserRow } from '../types';
 import { validate, registerUserSchema } from '../middleware/validate';
+import { ITEM_COMPAT_COLUMNS } from '../models/ItemModel';
 
 const router = Router();
 
@@ -42,14 +43,15 @@ router.get(
       // P2 FIX: single JOIN query replaces two sequential queries (eliminates N+1 pattern)
       const result = await query<UserRow & { reported: string; resolved: string }>(
         `SELECT
-           u.id, u.email, u.is_admin, u.created_at,
+           u.id, u.email, u.is_admin, u.created_at, u.karma,
+           u.email_notifications_enabled,
            COUNT(i.id)::TEXT                                              AS reported,
            COUNT(i.id) FILTER (WHERE i.status = 'Resolved')::TEXT        AS resolved
          FROM users u
          LEFT JOIN items i
            ON i.reporter_email = u.email AND i.deleted_at IS NULL
          WHERE u.email = $1
-         GROUP BY u.id, u.email, u.is_admin, u.created_at`,
+         GROUP BY u.id, u.email, u.is_admin, u.created_at, u.karma, u.email_notifications_enabled`,
         [req.user!.email]
       );
 
@@ -61,7 +63,7 @@ router.get(
       const user = result.rows[0];
       const reported = parseInt(user.reported || '0');
       const resolved = parseInt(user.resolved || '0');
-      const karma = (resolved * 10) + (reported * 2);
+      const karma = user.karma;
 
       res.json({
         status: 'success',
@@ -72,12 +74,115 @@ router.get(
           is_admin: user.is_admin,
           member_since: user.created_at,
           karma,
+          email_notifications_enabled: user.email_notifications_enabled,
           stats: { reported, resolved },
         }
       });
     } catch (err) {
       console.error('[GET /api/users/me]', err);
       res.status(500).json({ error: 'Failed to fetch user profile' });
+    }
+  }
+);
+
+// ─── GET /api/users/profile — Detailed activity ────────────────────────────────
+
+router.get(
+  '/profile',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      // 1. Fetch user stats (using persistent karma)
+      const statsResult = await query<UserRow & { reported: string; resolved: string }>(
+        `SELECT
+           u.id, u.email, u.karma, u.created_at, u.email_notifications_enabled,
+           COUNT(i.id)::TEXT                                              AS reported,
+           COUNT(i.id) FILTER (WHERE i.status = 'Resolved')::TEXT        AS resolved
+         FROM users u
+         LEFT JOIN items i
+           ON i.reporter_email = u.email AND i.deleted_at IS NULL
+         WHERE u.email = $1
+         GROUP BY u.id, u.email, u.karma, u.created_at, u.email_notifications_enabled`,
+        [req.user!.email]
+      );
+
+      if (!statsResult.rows.length) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+
+      const user = statsResult.rows[0];
+
+      // 2. Fetch reported items (using compat columns)
+      const reportedResult = await query<Record<string, unknown>>(
+        `SELECT ${ITEM_COMPAT_COLUMNS} FROM items i WHERE i.reporter_email = $1 AND i.deleted_at IS NULL ORDER BY i.row_seq DESC`,
+        [req.user!.email]
+      );
+
+      // 3. Fetch items resolved by this user (if any)
+      const resolvedResult = await query<Record<string, unknown>>(
+        `SELECT ${ITEM_COMPAT_COLUMNS} FROM items i WHERE i.resolved_by_email = $1 AND i.deleted_at IS NULL ORDER BY i.row_seq DESC`,
+        [req.user!.email]
+      );
+
+      res.json({
+        status: 'success',
+        data: {
+          profile: {
+            email: user.email,
+            member_since: user.created_at,
+            karma: user.karma,
+            email_notifications_enabled: user.email_notifications_enabled,
+            stats: {
+              reported: parseInt(user.reported || '0'),
+              resolved: parseInt(user.resolved || '0'),
+            }
+          },
+          items: {
+            reported: reportedResult.rows,
+            resolved: resolvedResult.rows
+          }
+        }
+      });
+    } catch (err) {
+      console.error('[GET /api/users/profile]', err);
+      res.status(500).json({ error: 'Failed to fetch detailed profile' });
+    }
+  }
+);
+// ─── PATCH /api/users/me — Update profile ────────────────────────────────
+// Allows users to toggle notification preferences.
+
+router.patch(
+  '/me',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const { email_notifications_enabled } = req.body;
+
+      if (typeof email_notifications_enabled !== 'boolean') {
+        res.status(400).json({ error: 'Invalid preference value' });
+        return;
+      }
+
+      const result = await query<UserRow>(
+        `UPDATE users 
+         SET email_notifications_enabled = $1 
+         WHERE email = $2 
+         RETURNING email_notifications_enabled`,
+        [email_notifications_enabled, req.user!.email]
+      );
+
+      if (!result.rows.length) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+
+      res.json({
+        status: 'success',
+        data: { email_notifications_enabled: result.rows[0].email_notifications_enabled }
+      });
+    } catch (err) {
+      console.error('[PATCH /api/users/me]', err);
+      res.status(500).json({ error: 'Failed to update user profile' });
     }
   }
 );

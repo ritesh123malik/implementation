@@ -19,8 +19,9 @@ SELECT
     i.id,
     i.type,
     i.item,
+    -- Redact email if is_anonymous is TRUE
     CASE 
-        WHEN i.description ILIKE '%[ANONYMOUS]%' THEN '[REDACTED]'
+        WHEN i.is_anonymous = TRUE THEN '[REDACTED]'
         ELSE i.reporter_email
     END                                                     AS email,
     COALESCE(i.image_url, '')                               AS image,

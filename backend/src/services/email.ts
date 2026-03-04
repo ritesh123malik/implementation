@@ -1,5 +1,6 @@
 import sgMail from '@sendgrid/mail';
 import { config } from '../config';
+import { escapeHtml, escapeSafeUrl } from '../utils/escapeHtml';
 
 // Configure SendGrid if API key is present; otherwise log a warning and use console fallback
 if (config.SENDGRID_API_KEY) {
@@ -41,7 +42,9 @@ function baseTemplate(content: string): string {
 /** Union payload type for enqueueing any single-recipient email. */
 export type EmailJobPayload =
   | ReportConfirmationData
-  | ItemResolvedData;
+  | ItemResolvedData
+  | ClaimReceivedData
+  | ClaimRejectedData;
 
 /** Payload for a single broadcast chunk (50 recipients max). */
 export interface BroadcastChunkPayload {
@@ -64,8 +67,12 @@ interface ReportConfirmationData {
 }
 
 export function buildReportConfirmationEmail(data: ReportConfirmationData) {
-  const { itemName, itemType, description, reportDate } = data;
-  const tagClass = itemType === 'Lost' ? 'tag-lost' : 'tag-found';
+  // Fix NOTIF-013: all user-provided fields escaped before HTML interpolation
+  const itemName = escapeHtml(data.itemName);
+  const itemType = escapeHtml(data.itemType);
+  const description = escapeHtml(data.description);
+  const reportDate = escapeHtml(data.reportDate);
+  const tagClass = data.itemType === 'Lost' ? 'tag-lost' : 'tag-found';
 
   const html = baseTemplate(`
     <div class="header">
@@ -91,9 +98,9 @@ export function buildReportConfirmationEmail(data: ReportConfirmationData) {
   return {
     to: data.recipientEmail,
     from: { email: config.EMAIL_FROM, name: config.EMAIL_FROM_NAME },
-    subject: `[LNMIIT L&F] Report received: ${itemName}`,
+    subject: `[LNMIIT L&F] Report received: ${data.itemName}`,
     html,
-    text: `Your ${itemType} report for "${itemName}" has been logged. Description: ${description}`,
+    text: `Your ${data.itemType} report for "${data.itemName}" has been logged. Description: ${data.description}`,
   };
 }
 
@@ -106,7 +113,9 @@ interface ItemResolvedData {
 }
 
 export function buildItemResolvedEmail(data: ItemResolvedData) {
-  const { itemName, resolvedBy } = data;
+  // Fix NOTIF-013: escape user-controlled fields before HTML interpolation
+  const itemName = escapeHtml(data.itemName);
+  const resolvedBy = escapeHtml(data.resolvedBy);   // email address — still escape
 
   const html = baseTemplate(`
     <div class="header">
@@ -129,9 +138,101 @@ export function buildItemResolvedEmail(data: ItemResolvedData) {
   return {
     to: data.recipientEmail,
     from: { email: config.EMAIL_FROM, name: config.EMAIL_FROM_NAME },
-    subject: `[LNMIIT L&F] Resolved: ${itemName}`,
+    subject: `[LNMIIT L&F] Resolved: ${data.itemName}`,
     html,
-    text: `Your report for "${itemName}" has been marked as resolved by a campus admin.`,
+    text: `Your report for "${data.itemName}" has been marked as resolved by a campus admin.`,
+  };
+}
+
+// ─── Template: Claim Received ────────────────────────────────────────────────
+
+interface ClaimReceivedData {
+  recipientEmail: string;
+  itemName: string;
+  claimantEmail: string;
+  message: string;
+}
+
+export function buildClaimReceivedEmail(data: ClaimReceivedData) {
+  // Fix NOTIF-013: escape claimantEmail and message — both are user-provided
+  const itemName = escapeHtml(data.itemName);
+  const claimantEmail = escapeHtml(data.claimantEmail);
+  const message = escapeHtml(data.message);
+
+  const html = baseTemplate(`
+    <div class="header">
+      <h1>LNMIIT Lost &amp; Found</h1>
+      <p>Someone has claimed your item! 🔍</p>
+    </div>
+    <div class="body">
+      <p>Hi there,</p>
+      <p>A user has submitted a claim for your item <strong>&ldquo;${itemName}&rdquo;</strong>.</p>
+      <div class="detail-box">
+        <strong>Claimant:</strong> ${claimantEmail}<br>
+        <strong>Message:</strong> ${message}
+      </div>
+      <p>Please log in to the portal to review this claim and verify proof of ownership.</p>
+      <p>If you approve the claim, the item will be marked as resolved.</p>
+    </div>
+    <div class="footer">LNMIIT Lost &amp; Found Portal • Automatic notification — do not reply</div>
+  `);
+
+  return {
+    to: data.recipientEmail,
+    from: { email: config.EMAIL_FROM, name: config.EMAIL_FROM_NAME },
+    subject: `[LNMIIT L&F] Item claimed: ${data.itemName}`,
+    html,
+    text: `A claim has been submitted for your item "${data.itemName}" by ${data.claimantEmail}. Message: ${data.message}`,
+  };
+}
+
+// ─── Template: Claim Rejected ────────────────────────────────────────────────
+
+interface ClaimRejectedData {
+  recipientEmail: string;
+  claimantName: string;
+  itemTitle: string;
+  itemCategory: string;
+  happenedAt: string;
+  claimMessage: string;
+  portalUrl?: string;
+}
+
+export function buildClaimRejectedEmail(data: ClaimRejectedData) {
+  // Fix NOTIF-013: escape all user-provided fields
+  // claimantName, itemTitle, itemCategory, happenedAt, claimMessage are all user-sourced
+  const claimantName = escapeHtml(data.claimantName);
+  const itemTitle = escapeHtml(data.itemTitle);
+  const itemCategory = escapeHtml(data.itemCategory);
+  const happenedAt = escapeHtml(data.happenedAt);
+  const claimMessage = escapeHtml(data.claimMessage);
+  const pUrl = escapeSafeUrl(data.portalUrl || config.FRONTEND_URL || 'https://lnmiit-lostandfound.in');
+
+  const html = baseTemplate(`
+    <div class="header">
+      <h1>LNMIIT Lost &amp; Found</h1>
+      <p>Update on your claim — ${itemTitle}</p>
+    </div>
+    <div class="body">
+      <p>Hi ${claimantName},</p>
+      <p>Your claim for the ${itemCategory.toLowerCase()} item <strong>&ldquo;${itemTitle}&rdquo;</strong> (reported on ${happenedAt}) was not approved.</p>
+      <div class="detail-box">
+        <strong>Your original message:</strong><br>
+        <em>&ldquo;${claimMessage}&rdquo;</em>
+      </div>
+      <p>The item owner reviewed your claim and selected a different match. This may mean another user provided stronger proof of ownership.</p>
+      <p>If you believe this is an error, please contact the item poster directly or reach out to campus admin.</p>
+      <a href="${pUrl}" class="btn">Return to Portal</a>
+    </div>
+    <div class="footer">LNMIIT Lost &amp; Found Portal • Automatic notification — do not reply</div>
+  `);
+
+  return {
+    to: data.recipientEmail,
+    from: { email: config.EMAIL_FROM, name: config.EMAIL_FROM_NAME },
+    subject: `Update on your claim — ${data.itemTitle}`,
+    html,
+    text: `Your claim for "${data.itemTitle}" was not approved. The owner selected a different match.`,
   };
 }
 
@@ -182,13 +283,44 @@ export async function sendItemResolvedEmail(data: ItemResolvedData): Promise<voi
   await sendEmail(buildItemResolvedEmail(data));
 }
 
+export async function sendClaimReceivedEmail(data: ClaimReceivedData): Promise<void> {
+  await sendEmail(buildClaimReceivedEmail(data));
+}
+
+/**
+ * sendClaimRejectedEmail
+ * High-level wrapper that enqueues the rejection email.
+ * This ensures the API response remains fast.
+ */
+export async function sendClaimRejectedEmail(data: ClaimRejectedData): Promise<void> {
+  // Use dynamic import to avoid circular dependency with emailQueue.ts
+  const { enqueueEmail } = await import('./emailQueue');
+  await enqueueEmail('rejected', data);
+}
+
+/**
+ * deliverClaimRejectedEmail
+ * Low-level function that actually sends the rejection email via SendGrid.
+ * Called by the BullMQ worker.
+ */
+export async function deliverClaimRejectedEmail(data: ClaimRejectedData): Promise<void> {
+  await sendEmail(buildClaimRejectedEmail(data));
+}
+
 /**
  * Batch-send broadcast to all recipients in chunks of 50.
  * SendGrid supports up to 1000 recipients per call, but chunking prevents
  * a single failed send from killing the whole blast.
+ *
+ * Fix NOTIF-013: message is already sanitized via Zod broadcastSchema
+ * before being stored; we additionally escape for HTML safety here.
  */
 export async function sendBroadcastEmail(data: BroadcastData): Promise<number> {
   const { recipientEmails, subject, message, sentBy } = data;
+  // Fix NOTIF-013: escape admin-provided message and sentBy before HTML injection
+  // Defense in depth — even compromised admin accounts cannot inject HTML
+  const safeMessage = escapeHtml(message);
+  const safeSentBy = escapeHtml(sentBy);
 
   const html = baseTemplate(`
     <div class="header">
@@ -196,10 +328,10 @@ export async function sendBroadcastEmail(data: BroadcastData): Promise<number> {
       <p>Campus-wide announcement from the admin team</p>
     </div>
     <div class="body">
-      <p>${message.replace(/\n/g, '<br>')}</p>
+      <p>${safeMessage.replace(/\n/g, '<br>')}</p>
     </div>
     <div class="footer">Sent by campus admin • LNMIIT Lost &amp; Found Portal<br>
-    To stop receiving these, contact <a href="mailto:${sentBy}">${sentBy}</a></div>
+    To stop receiving these, contact <a href="mailto:${safeSentBy}">${safeSentBy}</a></div>
   `);
 
   const CHUNK_SIZE = 50;
@@ -228,14 +360,20 @@ export async function sendBroadcastEmail(data: BroadcastData): Promise<number> {
  * sendBroadcastChunk
  * Send one pre-chunked batch of broadcast recipients.
  * Called by the BullMQ broadcast worker — queue controls chunking + stagger.
+ *
+ * Fix NOTIF-013: escape message and sentBy before HTML interpolation.
  */
 export async function sendBroadcastChunk(data: BroadcastChunkPayload): Promise<void> {
   const { recipients, subject, message, sentBy, chunkIndex, totalChunks } = data;
+  // Fix NOTIF-013: escape admin-provided fields — defense in depth
+  const safeMessage = escapeHtml(message);
+  const safeSentBy = escapeHtml(sentBy);
+
   const html = baseTemplate(`
     <div class="header"><h1>LNMIIT Lost &amp; Found</h1><p>Campus-wide announcement</p></div>
-    <div class="body"><p>${message.replace(/\n/g, '<br>')}</p></div>
+    <div class="body"><p>${safeMessage.replace(/\n/g, '<br>')}</p></div>
     <div class="footer">Sent by campus admin &bull; LNMIIT Lost &amp; Found Portal<br>
-    Contact <a href="mailto:${sentBy}">${sentBy}</a> to unsubscribe.</div>
+    Contact <a href="mailto:${safeSentBy}">${safeSentBy}</a> to unsubscribe.</div>
   `);
   await sendEmail({
     to: recipients,

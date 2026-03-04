@@ -1,173 +1,187 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ItemCard } from './ItemCard';
 import { ContactHub } from './ContactHub';
 import { apiService } from '../services/apiService';
-import type { FeedItem, User } from '../types';
-
+import { useItemSearch } from '../hooks/useItemSearch';
+import type { User } from '../types';
 
 interface FeedProps {
     showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
     user: User | null;
+    resetKey?: number;
 }
 
+export const Feed: React.FC<FeedProps> = ({ showToast, user, resetKey }) => {
+    const {
+        items,
+        loading,
+        error,
+        hasMore,
+        params,
+        updateParams,
+        loadMore,
+        refresh
+    } = useItemSearch({
+        status: 'Open',
+        limit: 20
+    });
 
-export const Feed: React.FC<FeedProps> = ({ showToast, user }) => {
-    const [items, setItems] = useState<FeedItem[]>([]);
-
-    const [loading, setLoading] = useState(true);
-    const [filter, setFilter] = useState('All');
-    const [resolutionFilter, setResolutionFilter] = useState('All');
-    const [search, setSearch] = useState('');
-    const [nextCursor, setNextCursor] = useState<number | null>(null);
-    const [hasMore, setHasMore] = useState(false);
-
-    const fetchItems = useCallback(async (cursor: number | null = null, isLoadMore = false) => {
-        try {
-            setLoading(!isLoadMore);
-            const response = await apiService.getItems(cursor);
-            if (isLoadMore) {
-                setItems(prev => [...prev, ...response.data]);
-            } else {
-                setItems(response.data);
-            }
-            setNextCursor(response.pagination?.next_cursor ?? null);
-            setHasMore(response.pagination?.has_more ?? false);
-
-        } catch (err) {
-            console.error('[Feed] Fetch error:', err);
-            showToast('Failed to fetch items. Please try again.', 'error');
-        } finally {
-            setLoading(false);
-        }
-    }, [showToast]);
+    const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
 
     useEffect(() => {
-        fetchItems();
-    }, [fetchItems]);
+        const handleMouseMove = (e: MouseEvent) => {
+            setMousePos({ x: e.clientX, y: e.clientY });
+        };
+        window.addEventListener('mousemove', handleMouseMove);
+        return () => window.removeEventListener('mousemove', handleMouseMove);
+    }, []);
+
+    useEffect(() => {
+        if (error) {
+            showToast(error, 'error');
+        }
+    }, [error, showToast]);
+
+    useEffect(() => {
+        if (resetKey && resetKey > 0) {
+            updateParams({ search: '', category: 'All', status: 'Open' });
+        }
+    }, [resetKey]);
 
     const handleResolve = async (id: string | number) => {
         try {
             await apiService.resolveItem(id);
-            showToast('Item resolved successfully! 🌟', 'success');
-            // Refresh local state to reflect resolution
-            setItems(prev => prev.map(item =>
-                (item.rowIndex === id || item.id === id) ? { ...item, status: 'Resolved' } : item
-            ));
-        } catch (err: unknown) {
-            const error = err as Error;
-            showToast(error.message || 'Failed to resolve item', 'error');
+            showToast('SIGNAL RESOLVED. ACCESS REVOKED.', 'success');
+            refresh();
+        } catch (err: any) {
+            showToast(err.message || 'FAILED TO RESOLVE SIGNAL', 'error');
         }
-
     };
 
-    const filteredItems = items.filter(item => {
-        const matchesSearch = (item.item?.toLowerCase().includes(search.toLowerCase()) ||
-            item.desc?.toLowerCase().includes(search.toLowerCase()));
-        const matchesType = filter === 'All' || item.type === filter;
-        const matchesStatus = resolutionFilter === 'All' || item.status === resolutionFilter;
-        return matchesSearch && matchesType && matchesStatus;
-    });
-
-    if (loading && items.length === 0) {
-        return (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
-                {[1, 2, 3, 4, 5, 6].map(i => (
-                    <div key={i} className="h-96 glass-panel rounded-3xl opacity-50"></div>
-                ))}
-            </div>
-        );
-    }
-
     return (
-        <div className="space-y-24 animate-fade-slide-up">
-            {/* Contact Hub Section */}
+        <div className="relative min-h-screen pt-12 pb-24 space-y-16">
+            {/* Contact Hub / Welcome Banner */}
             <ContactHub />
 
-            {/* Immersive Search & Filter Bar */}
-            <div className="glass-layer-2 rounded-[3.5rem] p-4 flex flex-col lg:flex-row gap-8 items-center group relative overflow-hidden">
-                {/* Spectral Glow Tracer */}
-                <div className="absolute inset-0 bg-linear-to-r from-elite-primary/0 via-elite-primary/5 to-elite-primary/0 -translate-x-full group-hover:translate-x-full transition-transform duration-3000 pointer-events-none"></div>
+            {/* Spectral Mouse Tracer (Ground Effect) */}
+            <div
+                className="fixed inset-0 pointer-events-none z-[-1] opacity-30"
+                style={{
+                    background: `radial-gradient(600px circle at ${mousePos.x}px ${mousePos.y}px, rgba(0, 255, 178, 0.05), transparent 80%)`
+                }}
+            ></div>
 
-                <div className="relative flex-1 w-full group/search">
-                    <i className="fa-solid fa-compass-slashed absolute left-8 top-1/2 -translate-y-1/2 text-secondary group-focus-within/search:text-elite-primary group-focus-within/search:rotate-12 transition-all duration-350"></i>
-                    <input
-                        type="text"
-                        placeholder="Scan for lost items, locations, signals..."
-                        className="w-full pl-18 pr-8 py-6 bg-transparent text-primary placeholder:text-secondary/40 font-bold focus:outline-none transition-all placeholder:tracking-wide text-lg"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                    />
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
+                {/* Search & Filter Header */}
+                <div className="flex flex-col gap-8">
+                    <div className="flex flex-col md:flex-row justify-between items-end gap-6">
+                        <div className="space-y-1">
+                            <h2 className="font-[Orbitron] text-lg text-[#E8F4F8] tracking-widest">
+                                {items.length} SIGNALS DETECTED
+                            </h2>
+                            <p className="font-['JetBrains_Mono'] text-[10px] text-[#3D5A6E] uppercase">
+                                Filter: {params.category?.toUpperCase() || 'ALL'} / {params.status?.toUpperCase() || 'ACTIVE'}
+                            </p>
+                        </div>
+
+                        {/* Frequency Tabs (Filters) */}
+                        <div className="flex bg-[#0A1423]/50 border border-[#00FFB2]/10 p-1 rounded-[2px] backdrop-blur-md">
+                            {['All', 'Lost', 'Found'].map((t) => (
+                                <button
+                                    key={t}
+                                    onClick={() => updateParams({ category: t as any })}
+                                    className={`px-6 py-2 font-[Orbitron] text-[10px] font-bold tracking-[0.15em] transition-all rounded-[1px] ${(params.category || 'All') === t
+                                            ? t === 'Lost'
+                                                ? 'bg-[#FF3D6B]/10 text-[#FF3D6B] border border-[#FF3D6B]/30'
+                                                : 'bg-[#00FFB2]/10 text-[#00FFB2] border border-[#00FFB2]/30'
+                                            : 'text-[#3D5A6E] hover:text-[#7A9BB5]'
+                                        }`}
+                                >
+                                    {t.toUpperCase()}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Search Bar Overhaul */}
+                    <div className="relative group/search">
+                        <div className="absolute left-6 top-1/2 -translate-y-1/2 text-[#00FFB2] text-xl opacity-60">
+                            ⊕
+                        </div>
+                        <input
+                            type="text"
+                            placeholder="SCAN SIGNALS..."
+                            className="w-full h-16 bg-[#0A1423]/80 border border-[#00FFB2]/20 rounded-[4px] pl-16 pr-12 font-['DM_Sans'] text-[#E8F4F8] text-lg focus:outline-none focus:border-[#00FFB2]/60 focus:shadow-[0_0_20px_rgba(0,255,178,0.2)] transition-all placeholder:font-[Orbitron] placeholder:text-[12px] placeholder:tracking-[0.1em] placeholder:text-[#3D5A6E]"
+                            value={params.search}
+                            onChange={(e) => updateParams({ search: e.target.value })}
+                        />
+                        {/* Scanning Beam Animation */}
+                        <div className="absolute bottom-0 left-0 h-[1px] bg-[#00FFB2] shadow-[0_0_10px_#00FFB2] opacity-0 group-focus-within/search:opacity-100 animate-scanning-beam"></div>
+
+                        {loading && (
+                            <div className="absolute right-6 top-1/2 -translate-y-1/2">
+                                <i className="fa-solid fa-dna fa-spin text-[#00FFB2]"></i>
+                            </div>
+                        )}
+                    </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center gap-4 w-full lg:w-auto pr-4">
-                    <div className="flex items-center gap-2 glass-layer-1 p-2 rounded-[2rem] border-white/5">
-                        {['All', 'Lost', 'Found'].map((t) => (
-                            <button
-                                key={t}
-                                onClick={() => setFilter(t)}
-                                className={`px-7 py-3 rounded-2xl text-micro font-black uppercase tracking-[0.3em] transition-all duration-350 ${filter === t
-                                    ? 'bg-elite-primary text-white shadow-[0_0_20px_var(--color-primary)]'
-                                    : 'text-secondary hover:text-primary hover:bg-white/5'
-                                    }`}
-                            >
-                                {t}
-                            </button>
+                {/* Signals Grid */}
+                {items.length === 0 && !loading ? (
+                    <div className="flex flex-col items-center justify-center py-32 space-y-6">
+                        <div className="relative">
+                            {[...Array(3)].map((_, i) => (
+                                <div
+                                    key={i}
+                                    className="absolute inset-0 border border-[#FF3D6B]/20 rounded-full animate-pulse-ring"
+                                    style={{ animationDelay: `${i * 0.5}s` }}
+                                ></div>
+                            ))}
+                            <div className="w-20 h-20 rounded-full bg-[#FF3D6B]/5 border border-[#FF3D6B]/20 flex items-center justify-center">
+                                <i className="fa-solid fa-satellite-dish text-3xl text-[#FF3D6B] opacity-60"></i>
+                            </div>
+                        </div>
+                        <div className="text-center">
+                            <h3 className="font-[Orbitron] text-2xl text-[#E8F4F8] mb-2">NO SIGNALS DETECTED</h3>
+                            <p className="font-['DM_Sans'] text-[#7A9BB5]">Adjust your filters or broadcast a new signal to the network.</p>
+                        </div>
+                        <button
+                            onClick={() => (window as any).scrollTo({ top: 0, behavior: 'smooth' })}
+                            className="font-[Orbitron] text-[11px] font-bold tracking-[0.2em] border border-[#00FFB2] text-[#00FFB2] px-8 py-3 rounded-[2px] mt-4"
+                        >
+                            RESET SCANNER
+                        </button>
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+                        {items.map((item) => (
+                            <ItemCard
+                                key={item.rowIndex || item.id}
+                                item={item}
+                                currentUser={user}
+                                onResolve={() => handleResolve(item.rowIndex || item.id || '')}
+                            />
+                        ))}
+                        {loading && [...Array(4)].map((_, i) => (
+                            <div key={i} className="h-[380px] bg-[#0A1423]/50 border border-[#00FFB2]/5 rounded-[4px] animate-pulse"></div>
                         ))}
                     </div>
+                )}
 
-                    <div className="h-10 w-px bg-white/10 mx-2 hidden lg:block"></div>
-
-                    <div className="relative group/select w-full sm:w-auto">
-                        <select
-                            value={resolutionFilter}
-                            onChange={(e) => setResolutionFilter(e.target.value)}
-                            className="appearance-none bg-white/5 border border-white/5 text-micro font-black uppercase tracking-[0.4em] text-secondary px-10 py-4 rounded-[1.5rem] cursor-pointer focus:outline-none hover:border-elite-primary/30 hover:text-primary transition-all w-full"
+                {/* Load More */}
+                {hasMore && (
+                    <div className="flex justify-center pt-8">
+                        <button
+                            onClick={loadMore}
+                            disabled={loading}
+                            className="font-[Orbitron] text-[11px] font-bold tracking-[0.3em] bg-[#0A1423] border border-[#00FFB2]/30 text-[#00FFB2] px-12 py-4 rounded-[2px] hover:bg-[#00FFB2]/5 hover:border-[#00FFB2] transition-all"
                         >
-                            <option value="All">All Entities</option>
-                            <option value="Open">Active Signals</option>
-                            <option value="Resolved">Archived Nodes</option>
-                        </select>
-                        <i className="fa-solid fa-chevron-down absolute right-6 top-1/2 -translate-y-1/2 text-[10px] text-secondary group-hover/select:text-elite-primary pointer-events-none transition-colors"></i>
+                            {loading ? 'SYNCING...' : 'SYNC MORE NODES'}
+                        </button>
                     </div>
-                </div>
+                )}
             </div>
 
-            {/* Feed Grid with Premium Spacing */}
-            {filteredItems.length === 0 ? (
-                <div className="text-center py-32 glass-layer-1 rounded-[4rem] border-dashed border-white/10">
-                    <div className="w-24 h-24 glass-layer-2 rounded-full flex items-center justify-center mx-auto mb-8 bg-white/5 border-white/5 group">
-                        <i className="fa-solid fa-ghost text-4xl text-secondary group-hover:text-elite-primary group-hover:scale-110 transition-all duration-500"></i>
-                    </div>
-                    <h3 className="text-3xl font-display font-black text-primary mb-4 tracking-tight">Signal Lost</h3>
-                    <p className="text-secondary max-w-md mx-auto leading-relaxed">No entities match your current filter parameters. Adjust your scan range for better results.</p>
-                </div>
-            ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10">
-                    {filteredItems.map(item => (
-                        <ItemCard
-                            key={item.rowIndex || item.id}
-                            item={item}
-                            currentUser={user}
-                            onResolve={() => handleResolve((item.rowIndex ?? item.id) as number | string)}
-                        />
-                    ))}
-                </div>
-            )}
-
-            {hasMore && (
-                <div className="flex justify-center pt-12">
-                    <button
-                        onClick={() => fetchItems(nextCursor, true)}
-                        disabled={loading}
-                        className="elite-button group"
-                    >
-                        <span className="flex items-center gap-4 text-micro font-black uppercase tracking-[0.5em]">
-                            {loading ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-download group-hover:translate-y-1 transition-transform"></i>}
-                            Sync More Nodes
-                        </span>
-                    </button>
-                </div>
-            )}
         </div>
     );
 };

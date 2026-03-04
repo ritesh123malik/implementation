@@ -23,17 +23,26 @@ This project provides a centralized platform for students and staff to report lo
 
 ## Development Setup
 
-### Prerequisites
-- Node.js (v18+)
-- PostgreSQL
-- Redis
+### 🛠 Production Hardening & Security
 
-### Backend
-1. `cd backend`
-2. `npm install`
-3. Create a `.env` file based on `.env.example`.
-4. `npm run migrate`
-5. `npm run dev`
+The following security measures have been implemented for the production launch:
+
+1.  **Environment Variables**: All secrets are moved to `.env`. Ensure `.env` contains all keys from `.env.example`.
+2.  **Authentication**: Powered by Firebase Admin SDK. All "Backdoors" and stress-test bypasses have been removed.
+3.  **Rate Limiting**:
+    - Global IP limiting.
+    - Auth-specific limits (Registration: 5/hr, Login: 10/15min).
+    - User-keyed limits for heavy actions (Reporting, Claiming).
+4.  **Input Sanitization**: All user-provided text is sanitized using `isomorphic-dompurify` to prevent XSS.
+5.  **Security Headers**: Strict CSP, HSTS, and Frame Protection enabled via `helmet`.
+6.  **Email Prefs**: Users can opt-out of notifications in their profile settings.
+
+## 🚀 Deployment Checklist
+
+1. [ ] Run migrations: `npm run migrate` (ensure `009_add_email_opt_out.sql` is applied).
+2. [ ] Set `NODE_ENV=production`.
+3. [ ] Configure `FRONTEND_URL` to the production domain.
+4. [ ] Verify `DATABASE_URL` and `REDIS_URL`.
 
 ### Frontend
 1. `cd frontend`

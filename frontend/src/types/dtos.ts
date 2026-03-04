@@ -3,6 +3,7 @@
 
 export interface FeedItem {
     rowIndex: number;         // maps to row_seq
+    id?: number | string;
     type: 'Lost' | 'Found';
     item: string;
     desc: string;             // description + optional " Phone: {phone}" suffix (compat)
@@ -12,6 +13,21 @@ export interface FeedItem {
     lng: string;
     date: string;             // ISO string
     status: 'Open' | 'Resolved';
+    is_anonymous: boolean;
+    created_at: string;
+    happened_at: string;
+}
+
+export interface Claim {
+    id: string;
+    item_id: string;
+    claimant_email: string;
+    claimant_uid: string;
+    message: string;
+    proof_description?: string;
+    status: 'pending' | 'approved' | 'rejected';
+    created_at: string;
+    resolved_at?: string;
 }
 
 export interface SuccessResponse {
@@ -22,9 +38,12 @@ export interface SuccessResponse {
 export interface ListResponse {
     status: 'success';
     data: FeedItem[];
-    pagination?: {
-        next_cursor: number | null;
+    pagination: {
+        next_cursor?: number | null;
         has_more: boolean;
+        total: number;
+        page: number;
+        limit: number;
     };
 }
 

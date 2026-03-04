@@ -10,6 +10,8 @@ export interface UserRow {
     display_name: string | null;
     is_admin: boolean;
     is_banned: boolean;
+    karma: number;
+    email_notifications_enabled: boolean;
     created_at: Date;
     last_seen_at: Date | null;
     deleted_at: Date | null;
@@ -31,6 +33,7 @@ export interface ItemRow {
     resolved_by_email: string | null;
     resolved_at: Date | null;
     created_at: Date;
+    is_anonymous: boolean;
     deleted_at: Date | null;
 }
 
@@ -41,6 +44,18 @@ export interface BroadcastRow {
     sent_by: string;
     recipient_count: number | null;
     sent_at: Date;
+}
+
+export interface ClaimRow {
+    id: string;
+    item_id: string;
+    claimant_email: string;
+    claimant_uid: string;
+    message: string;
+    proof_description: string | null;
+    status: 'pending' | 'approved' | 'rejected';
+    created_at: Date;
+    resolved_at: Date | null;
 }
 
 // ─── Frontend-Compatible Response Shapes ─────────────────────────────────────
@@ -55,8 +70,23 @@ export interface FeedItem {
     image: string;            // always a string (empty string if none)
     lat: string;
     lng: string;
-    date: string;             // ISO string
+    date: string;             // ISO string (maps to happened_at)
     status: 'Open' | 'Resolved';
+    is_anonymous: boolean;
+    created_at: string;
+    happened_at: string;
+}
+
+export interface Claim {
+    id: string;
+    item_id: string;
+    claimant_email: string;
+    claimant_uid: string;
+    message: string;
+    proof_description?: string;
+    status: 'pending' | 'approved' | 'rejected';
+    created_at: string;
+    resolved_at?: string;
 }
 
 export interface SuccessResponse {
@@ -67,9 +97,12 @@ export interface SuccessResponse {
 export interface ListResponse {
     status: 'success';
     data: FeedItem[];
-    pagination?: {
-        next_cursor: number | null;
+    pagination: {
+        next_cursor?: number | null;
         has_more: boolean;
+        total: number;
+        page: number;
+        limit: number;
     };
 }
 

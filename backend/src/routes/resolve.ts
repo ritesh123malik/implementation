@@ -5,6 +5,7 @@ import { query } from '../db';
 import { AuthenticatedRequest, ItemRow } from '../types';
 import { validate, resolveSchema } from '../middleware/validate';
 import { enqueueEmail } from '../services/emailQueue';
+import { enqueueKarmaUpdate } from '../services/karmaQueue';
 
 const router = Router({ mergeParams: true });
 
@@ -89,6 +90,15 @@ router.post(
         recipientEmail: resolvedItem.reporter_email,
         itemName: resolvedItem.item,
         resolvedBy: req.user!.email,
+      });
+
+      // ── Karma: +10 points for resolution
+      enqueueKarmaUpdate({
+        type: 'ITEM_RESOLVED',
+        itemId: resolvedItem.id,
+        userEmail: req.user!.email,
+        userUid: req.user!.uid,
+        points: 10
       });
 
       const response: { result: string; meta?: { warnings: { code: string; message: string }[] } } = { result: 'success' };

@@ -47,7 +47,13 @@ async function tryGetRedisStore(prefix: string) {
     const { createClient } = await import('redis');
     const { RedisStore } = await import('rate-limit-redis');
 
-    const client = createClient({ url: process.env.REDIS_URL ?? 'redis://localhost:6379' });
+    const client = createClient({
+      url: process.env.REDIS_URL ?? 'redis://localhost:6379',
+      socket: {
+        connectTimeout: 2000,
+        reconnectStrategy: false // Fail fast for stress test
+      }
+    });
     await client.connect();
 
     client.on('error', (err: Error) =>
@@ -81,6 +87,34 @@ function userKey(req: Request): string {
   const email = (req as RequestWithUser).user?.email ?? req.ip ?? 'anon';
   return createHash('sha256').update(email).digest('hex');
 }
+
+// ─── Auth Limiters ───────────────────────────────────────────────────────────
+// These use IP-based limiting as they run BEFORE or DURING auth.
+
+// Synchronous limiter creation for directly exported limiters
+function createLimiter(opts: Partial<Options> & { message: string }): RateLimitRequestHandler {
+  const { message, ...rest } = opts;
+  return rateLimit({
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: make429(message),
+    ...rest,
+  });
+}
+
+export const registerLimiter = createLimiter({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 5,
+  message: 'Too many registration attempts. Please try again in an hour.',
+  keyGenerator: (req) => req.ip || 'unknown-ip',
+});
+
+export const loginLimiter = createLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  message: 'Too many login attempts. Please try again in 15 minutes.',
+  keyGenerator: (req) => req.ip || 'unknown-ip',
+});
 
 // ─── Limiter builder ──────────────────────────────────────────────────────────
 

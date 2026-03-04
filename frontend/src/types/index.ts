@@ -25,12 +25,30 @@ export interface FeedItem {
     location?: string;
     date: string;
     status: 'Open' | 'Resolved';
+    is_anonymous: boolean;
+    created_at: string;
+    happened_at: string;
+}
+
+export interface Claim {
+    id: string;
+    item_id: string;
+    claimant_email: string;
+    claimant_uid: string;
+    message: string;
+    proof_description?: string;
+    status: 'pending' | 'approved' | 'rejected';
+    created_at: string;
+    resolved_at?: string;
 }
 
 
 export interface Pagination {
-    next_cursor: number | null;
+    next_cursor?: number | null;
     has_more: boolean;
+    total: number;
+    page: number;
+    limit: number;
 }
 
 export interface ListResponse {
